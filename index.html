@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COVERPAGE-GAMEBOOK-1</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="desk">
+    <div class="book-viewport">
+      <div
+        id="book"
+        class="book is-closed-front"
+        role="button"
+        tabindex="0"
+        aria-label="Empty book. Left click to turn to the next page."
+      >
+        <div id="left-stack" class="page-stack page-stack-left" aria-hidden="true"></div>
+        <div id="right-stack" class="page-stack page-stack-right" aria-hidden="true"></div>
+
+        <div id="left-base" class="page-slot page-slot-left is-hidden"></div>
+        <div id="right-base" class="page-slot page-slot-right"></div>
+
+        <div id="spine-crease" class="spine-crease is-hidden" aria-hidden="true"></div>
+        <div id="turning-layer" class="turning-layer" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <footer class="book-controls" aria-label="Book navigation">
+      <span id="status-text" class="status-text">Cover</span>
+      <div class="control-actions">
+        <button id="prev-btn" type="button" class="ctrl-btn" disabled>Prev</button>
+        <button id="cover-btn" type="button" class="ctrl-btn" disabled>Cover</button>
+        <form id="jump-form" class="jump-form">
+          <label for="page-input" class="sr-only">Jump to inside page (1 to 240)</label>
+          <input
+            id="page-input"
+            type="number"
+            min="1"
+            max="240"
+            placeholder="1–240"
+            class="page-input"
+          />
+          <button type="submit" class="ctrl-btn">Go</button>
+        </form>
+      </div>
+    </footer>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
