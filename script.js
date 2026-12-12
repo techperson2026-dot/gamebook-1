@@ -85,6 +85,10 @@
       surface.classList.add(spec.side === "left" ? "is-left-gutter" : "is-right-gutter");
       if (spec.pageNumber != null) {
         surface.dataset.page = String(spec.pageNumber);
+        const numEl = document.createElement("span");
+        numEl.className = `page-number ${spec.side === "left" ? "is-left-num" : "is-right-num"}`;
+        numEl.textContent = String(spec.pageNumber);
+        surface.appendChild(numEl);
       }
       return surface;
     }
@@ -237,13 +241,20 @@
       } else {
         const angle = -180 + 180 * eased;
         flip.el.style.transform = `rotateY(${angle}deg)`;
-        flip.el.style.zIndex = String(eased < 0.5 ? 1000 - flip.order : 1000 + flip.order);
+        flip.el.style.zIndex = String(eased < 0.5 ? 1000 + flip.order : 1000 - flip.order);
 
         const shadeOpacity = Math.sin(eased * Math.PI);
         flip.frontShade.style.opacity = String(shadeOpacity * 0.85);
         flip.backShade.style.opacity = String(shadeOpacity * 0.85);
 
-        if (raw >= 1) {
+        const hasNewerUnfinished = activeFlips.some(
+          (other) =>
+            other.direction === "backward" &&
+            other.order > flip.order &&
+            now - other.startTime < other.duration
+        );
+
+        if (raw >= 1 && !hasNewerUnfinished) {
           flip.el.remove();
           if (flip.targetStep < committedRightStep) {
             committedRightStep = flip.targetStep;
@@ -316,7 +327,10 @@
       return;
     }
 
-    finishAllFlipsImmediately();
+    // Ensure no conflicting forward animations are running
+    if (activeFlips.some((f) => f.direction === "forward")) {
+      finishAllFlipsImmediately();
+    }
 
     const fromStep = currentStep;
     const toStep = fromStep - 1;
@@ -328,7 +342,7 @@
     const { sheet, frontShade, backShade } = buildTurningSheet(frontSpec, backSpec);
 
     const order = ++flipOrderCounter;
-    sheet.style.zIndex = String(1000 - order);
+    sheet.style.zIndex = String(1000 + order);
     sheet.style.transform = "rotateY(-180deg)";
     turningLayerEl.appendChild(sheet);
 
@@ -370,18 +384,24 @@
     turnNextPage();
   });
 
-  // Keyboard support when focused or outside inputs
+  // Keyboard support: ArrowRight turns forward, ArrowLeft turns backward
   document.addEventListener("keydown", (event) => {
     const activeTag = document.activeElement ? document.activeElement.tagName : "";
     if (activeTag === "INPUT" || activeTag === "TEXTAREA") {
       return;
     }
-    if (event.key === "ArrowRight" || event.key === " " || event.key === "Enter") {
+    if (event.key === "ArrowRight") {
       event.preventDefault();
       turnNextPage();
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
       turnPrevPage();
+    } else if (
+      (event.key === " " || event.key === "Enter") &&
+      (event.target === bookEl || event.target === document.body)
+    ) {
+      event.preventDefault();
+      turnNextPage();
     }
   });
 

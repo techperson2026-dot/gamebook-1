@@ -282,6 +282,25 @@ body {
   padding: 10%;
 }
 
+.page-number {
+  position: absolute;
+  bottom: clamp(10px, 3.2%, 20px);
+  font-size: clamp(10px, 1.3vw, 13px);
+  font-weight: 500;
+  color: #000000;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.page-number.is-left-num {
+  left: clamp(12px, 4.8%, 24px);
+}
+
+.page-number.is-right-num {
+  right: clamp(12px, 4.8%, 24px);
+}
+
 .cover-title {
   margin: 0;
   font-size: clamp(14px, 2.2vw, 22px);
