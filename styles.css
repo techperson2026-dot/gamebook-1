@@ -15,6 +15,7 @@ body {
 }
 
 .desk {
+  position: relative;
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -23,6 +24,350 @@ body {
   padding: 20px 16px 18px;
   gap: 20px;
   overflow: hidden;
+}
+
+/* Desk folder ("pens") and pen selector drawer */
+.desk-workspace {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.desk-folder {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 8px 10px 7px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  color: #1f2937;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+
+.desk-folder:hover {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: rgba(203, 210, 220, 0.85);
+  transform: translateY(-1px);
+}
+
+.desk-folder.is-open,
+.desk-folder:focus-visible {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: #cbd2dc;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  outline: none;
+}
+
+.folder-icon {
+  position: relative;
+  width: 56px;
+  height: 46px;
+  display: block;
+}
+
+.folder-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.14));
+}
+
+.folder-back {
+  fill: #4b8fe2;
+}
+
+.folder-paper {
+  fill: #f8fafc;
+  transition: transform 180ms ease;
+}
+
+.folder-front {
+  fill: #67aaf9;
+  transition: transform 180ms ease;
+  transform-origin: bottom center;
+}
+
+.desk-folder:hover .folder-paper,
+.desk-folder.is-open .folder-paper {
+  transform: translateY(-2px);
+}
+
+.desk-folder.is-open .folder-front {
+  transform: scaleY(0.95);
+}
+
+.folder-pen-mark {
+  fill: rgba(255, 255, 255, 0.88);
+}
+
+.folder-active-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background-color: #111827;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+}
+
+.folder-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #1f2937;
+  line-height: 1.2;
+}
+
+.pens-panel {
+  margin-top: 8px;
+  width: 258px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #d5d9e0;
+  border-radius: 14px;
+  backdrop-filter: blur(12px);
+  box-shadow:
+    0 20px 40px -12px rgba(15, 23, 42, 0.22),
+    0 4px 12px rgba(15, 23, 42, 0.08);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.pens-panel.is-hidden {
+  display: none;
+}
+
+.pens-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.pens-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pens-panel-badge {
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  background: #67aaf9;
+  box-shadow: inset 0 2px 0 #4b8fe2;
+}
+
+.pens-panel-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.pens-close-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 18px;
+  line-height: 1;
+  color: #6b7280;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pens-close-btn:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.pens-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pen-item {
+  appearance: none;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 9px;
+  padding: 7px 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  color: #1f2937;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.pen-item:hover {
+  background: #f3f4f6;
+}
+
+.pen-item.is-selected {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.pen-item-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #f3f4f6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pen-item.is-selected .pen-item-icon {
+  background: #dbeafe;
+}
+
+.pen-item-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pen-item-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pen-item-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.pen-item-meta {
+  font-size: 11px;
+  color: #6b7280;
+  line-height: 1.25;
+}
+
+.pen-item.is-selected .pen-item-meta {
+  color: #3b82f6;
+}
+
+.pens-colors-section {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.pens-colors-section.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.pens-section-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  margin-bottom: 7px;
+}
+
+.pens-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-swatch {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background-color: var(--swatch);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.1);
+}
+
+.color-swatch.is-selected {
+  box-shadow: 0 0 0 2px #3b82f6, 0 2px 6px rgba(15, 23, 42, 0.2);
+  transform: scale(1.08);
+}
+
+.pens-panel-footer {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #e5e7eb;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pens-action-btn {
+  appearance: none;
+  flex: 1;
+  border: 1px solid #cbd2dc;
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 7px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.pens-action-btn:hover:not(:disabled) {
+  background: #f3f4f6;
+  border-color: #9ca3af;
+}
+
+.pens-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pens-action-danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+@media (max-width: 720px) {
+  .desk-workspace {
+    top: 12px;
+    left: 12px;
+  }
+
+  .folder-icon {
+    width: 46px;
+    height: 38px;
+  }
 }
 
 .book-viewport {
@@ -249,6 +594,34 @@ body {
   height: 100%;
   background-color: #ffffff;
   background-image: none;
+}
+
+.page-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 3;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.book.is-drawing-mode.is-open {
+  cursor: default;
+}
+
+.book.is-drawing-mode .page-slot .page-canvas {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.book.is-drawing-mode.is-eraser-mode .page-slot .page-canvas {
+  cursor: cell;
+}
+
+.turning-sheet .page-canvas {
+  pointer-events: none;
 }
 
 /* Subtle gutter shading on open interior pages only */

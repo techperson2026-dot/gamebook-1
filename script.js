@@ -5,6 +5,16 @@
   const INSIDE_LEAVES = TOTAL_INSIDE_PAGES / 2; // 120 double-sided sheets
   const MAX_STEP = INSIDE_LEAVES + 2; // 0 = front cover, 1..121 = inside spreads, 122 = back cover
   const FLIP_DURATION_MS = 480;
+  const STORAGE_KEY = "gamebook1_drawings_v1";
+  const REFERENCE_PAGE_WIDTH = 410;
+
+  const PEN_TOOLS = {
+    pen: { label: "Ballpoint Pen", baseWidth: 2, alpha: 1, composite: "source-over" },
+    fountain: { label: "Fountain Pen", baseWidth: 3.4, alpha: 0.96, composite: "source-over", variableWidth: true },
+    marker: { label: "Marker", baseWidth: 7, alpha: 0.9, composite: "source-over" },
+    highlighter: { label: "Highlighter", baseWidth: 18, alpha: 0.28, composite: "source-over" },
+    eraser: { label: "Eraser", baseWidth: 18, alpha: 1, composite: "destination-out" },
+  };
 
   const bookEl = document.getElementById("book");
   const leftBaseEl = document.getElementById("left-base");
@@ -16,9 +26,21 @@
 
   const statusTextEl = document.getElementById("status-text");
   const prevBtn = document.getElementById("prev-btn");
+  const nextBtn = document.getElementById("next-btn");
   const coverBtn = document.getElementById("cover-btn");
   const jumpForm = document.getElementById("jump-form");
   const pageInput = document.getElementById("page-input");
+
+  const pensFolderBtn = document.getElementById("pens-folder-btn");
+  const pensPanelEl = document.getElementById("pens-panel");
+  const pensCloseBtn = document.getElementById("pens-close-btn");
+  const folderActiveDotEl = document.getElementById("folder-active-dot");
+  const penItemButtons = Array.from(document.querySelectorAll(".pen-item"));
+  const colorSwatchButtons = Array.from(document.querySelectorAll(".color-swatch"));
+  const colorsSectionEl = document.querySelector(".pens-colors-section");
+  const penPointerBtn = document.getElementById("pen-pointer-btn");
+  const penUndoBtn = document.getElementById("pen-undo-btn");
+  const penClearBtn = document.getElementById("pen-clear-btn");
 
   let currentStep = 0;
   let committedLeftStep = 0;
@@ -26,6 +48,14 @@
   let flipOrderCounter = 0;
   let activeFlips = [];
   let rafId = null;
+
+  let activeTool = null;
+  let lastPenTool = "pen";
+  let activeColor = "#111827";
+  let isPensPanelOpen = false;
+  let drawingsByPage = loadDrawings();
+  let undoStack = [];
+  let activeStrokeSession = null;
 
   /**
    * Describes what sits on the left side of the book at a given step.
@@ -61,10 +91,258 @@
     return null;
   }
 
+  function getPageKey(spec) {
+    if (!spec) {
+      return null;
+    }
+    if (spec.kind === "inside-page" && spec.pageNumber != null) {
+      return `page-${spec.pageNumber}`;
+    }
+    if (spec.kind === "inside-cover") {
+      return `inside-cover-${spec.side}`;
+    }
+    return null;
+  }
+
+  function getVisiblePageKeys() {
+    return [getPageKey(getLeftPageSpec(currentStep)), getPageKey(getRightPageSpec(currentStep))].filter(
+      Boolean
+    );
+  }
+
+  function loadDrawings() {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        return {};
+      }
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveDrawings() {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drawingsByPage));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }
+
+  function roundCoord(value) {
+    return Math.round(value * 10000) / 10000;
+  }
+
+  function drawStroke(ctx, stroke, width, height) {
+    const cfg = PEN_TOOLS[stroke.tool] || PEN_TOOLS.pen;
+    const pts = stroke.points;
+    if (!pts || pts.length === 0) {
+      return;
+    }
+
+    const scale = width / REFERENCE_PAGE_WIDTH;
+    const baseLineWidth = Math.max(0.8, cfg.baseWidth * scale);
+
+    ctx.save();
+    ctx.globalCompositeOperation = cfg.composite;
+    ctx.globalAlpha = cfg.alpha;
+    ctx.strokeStyle = stroke.color || "#111827";
+    ctx.fillStyle = stroke.color || "#111827";
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    if (pts.length === 1) {
+      ctx.beginPath();
+      ctx.arc(pts[0][0] * width, pts[0][1] * height, baseLineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (cfg.variableWidth) {
+      for (let i = 1; i < pts.length; i += 1) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const dx = p1[0] - p0[0];
+        const dy = p1[1] - p0[1];
+        const dist = Math.hypot(dx, dy);
+        const factor = Math.max(0.55, Math.min(1.45, 1.25 - dist * 16));
+        ctx.lineWidth = Math.max(0.8, baseLineWidth * factor);
+        ctx.beginPath();
+        ctx.moveTo(p0[0] * width, p0[1] * height);
+        ctx.lineTo(p1[0] * width, p1[1] * height);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    ctx.lineWidth = baseLineWidth;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] * width, pts[0][1] * height);
+    for (let i = 1; i < pts.length - 1; i += 1) {
+      const xc = ((pts[i][0] + pts[i + 1][0]) / 2) * width;
+      const yc = ((pts[i][1] + pts[i + 1][1]) / 2) * height;
+      ctx.quadraticCurveTo(pts[i][0] * width, pts[i][1] * height, xc, yc);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last[0] * width, last[1] * height);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderCanvas(canvas, previewStroke) {
+    const width = canvas.offsetWidth;
+    const height = canvas.offsetHeight;
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(width * dpr);
+    const targetH = Math.round(height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const pageKey = canvas.dataset.pageKey;
+    const strokes = pageKey && drawingsByPage[pageKey] ? drawingsByPage[pageKey] : [];
+    for (const stroke of strokes) {
+      drawStroke(ctx, stroke, width, height);
+    }
+    if (previewStroke) {
+      drawStroke(ctx, previewStroke, width, height);
+    }
+  }
+
+  function syncCanvasesIn(containerEl) {
+    const canvases = containerEl.querySelectorAll(".page-canvas");
+    for (const canvas of canvases) {
+      renderCanvas(canvas, null);
+    }
+  }
+
+  function syncVisibleCanvases() {
+    syncCanvasesIn(leftBaseEl);
+    syncCanvasesIn(rightBaseEl);
+    syncCanvasesIn(turningLayerEl);
+  }
+
+  function getNormalizedPoint(canvas, clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return null;
+    }
+    const nx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    return [roundCoord(nx), roundCoord(ny)];
+  }
+
+  function attachCanvasDrawingHandlers(canvas) {
+    canvas.addEventListener("click", (event) => {
+      if (activeTool) {
+        event.stopPropagation();
+      }
+    });
+
+    canvas.addEventListener("pointerdown", (event) => {
+      if (!activeTool) {
+        return;
+      }
+      if (event.pointerType === "mouse" && event.button !== 0) {
+        return;
+      }
+      const pageKey = canvas.dataset.pageKey;
+      if (!pageKey) {
+        return;
+      }
+      const pt = getNormalizedPoint(canvas, event.clientX, event.clientY);
+      if (!pt) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
+
+      activeStrokeSession = {
+        pointerId: event.pointerId,
+        canvas,
+        pageKey,
+        stroke: {
+          tool: activeTool,
+          color: activeColor,
+          points: [pt],
+        },
+      };
+      renderCanvas(canvas, activeStrokeSession.stroke);
+    });
+
+    canvas.addEventListener("pointermove", (event) => {
+      if (!activeStrokeSession || activeStrokeSession.pointerId !== event.pointerId) {
+        return;
+      }
+      if (activeStrokeSession.canvas !== canvas) {
+        return;
+      }
+      const pt = getNormalizedPoint(canvas, event.clientX, event.clientY);
+      if (!pt) {
+        return;
+      }
+
+      const pts = activeStrokeSession.stroke.points;
+      const prev = pts[pts.length - 1];
+      if (Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) < 0.0025) {
+        return;
+      }
+      pts.push(pt);
+      renderCanvas(canvas, activeStrokeSession.stroke);
+    });
+
+    function finishStroke(event) {
+      if (!activeStrokeSession || activeStrokeSession.pointerId !== event.pointerId) {
+        return;
+      }
+      if (activeStrokeSession.canvas !== canvas) {
+        return;
+      }
+
+      const { pageKey, stroke } = activeStrokeSession;
+      activeStrokeSession = null;
+
+      if (!drawingsByPage[pageKey]) {
+        drawingsByPage[pageKey] = [];
+      }
+      drawingsByPage[pageKey].push(stroke);
+      undoStack.push({ type: "stroke", pageKey });
+      saveDrawings();
+      renderCanvas(canvas, null);
+      updatePensUI();
+    }
+
+    canvas.addEventListener("pointerup", finishStroke);
+    canvas.addEventListener("pointercancel", finishStroke);
+  }
+
   /**
    * Creates a pure white, unruled page DOM node for the given page spec.
    */
-  function createPageSurface(spec) {
+  function createPageSurface(spec, interactive = false) {
     const surface = document.createElement("div");
     surface.className = "page-surface";
 
@@ -90,6 +368,16 @@
         numEl.textContent = String(spec.pageNumber);
         surface.appendChild(numEl);
       }
+      const pageKey = getPageKey(spec);
+      if (pageKey) {
+        const canvas = document.createElement("canvas");
+        canvas.className = "page-canvas";
+        canvas.dataset.pageKey = pageKey;
+        if (interactive) {
+          attachCanvasDrawingHandlers(canvas);
+        }
+        surface.appendChild(canvas);
+      }
       return surface;
     }
 
@@ -104,7 +392,8 @@
       return;
     }
     slotEl.classList.remove("is-hidden");
-    slotEl.appendChild(createPageSurface(spec));
+    slotEl.appendChild(createPageSurface(spec, true));
+    syncCanvasesIn(slotEl);
   }
 
   function updateBookPositionAndStacks(step) {
@@ -150,9 +439,107 @@
     return "Back Cover";
   }
 
+  function updatePensUI() {
+    pensFolderBtn.classList.toggle("is-open", isPensPanelOpen);
+    pensFolderBtn.setAttribute("aria-expanded", String(isPensPanelOpen));
+    pensPanelEl.classList.toggle("is-hidden", !isPensPanelOpen);
+
+    bookEl.classList.toggle("is-drawing-mode", activeTool !== null);
+    bookEl.classList.toggle("is-eraser-mode", activeTool === "eraser");
+
+    if (activeTool === null) {
+      folderActiveDotEl.classList.add("is-hidden");
+    } else {
+      folderActiveDotEl.classList.remove("is-hidden");
+      folderActiveDotEl.style.backgroundColor = activeTool === "eraser" ? "#6b7280" : activeColor;
+    }
+
+    for (const btn of penItemButtons) {
+      const selected = btn.dataset.tool === activeTool;
+      btn.classList.toggle("is-selected", selected);
+      btn.setAttribute("aria-checked", String(selected));
+    }
+
+    for (const swatch of colorSwatchButtons) {
+      swatch.classList.toggle("is-selected", swatch.dataset.color === activeColor);
+    }
+
+    colorsSectionEl.classList.toggle("is-disabled", activeTool === "eraser");
+    penPointerBtn.disabled = activeTool === null;
+
+    const visibleKeys = getVisiblePageKeys();
+    const hasUndo = undoStack.some((entry) => visibleKeys.includes(entry.pageKey));
+    const hasStrokes = visibleKeys.some(
+      (key) => Array.isArray(drawingsByPage[key]) && drawingsByPage[key].length > 0
+    );
+    penUndoBtn.disabled = !hasUndo;
+    penClearBtn.disabled = !hasStrokes;
+  }
+
+  function setPensPanelOpen(open) {
+    isPensPanelOpen = open;
+    updatePensUI();
+  }
+
+  function selectPenTool(tool) {
+    activeTool = tool;
+    if (tool && tool !== "eraser") {
+      lastPenTool = tool;
+    }
+    updatePensUI();
+    updateControls();
+  }
+
+  function undoVisiblePage() {
+    const visibleKeys = getVisiblePageKeys();
+    for (let i = undoStack.length - 1; i >= 0; i -= 1) {
+      const entry = undoStack[i];
+      if (!visibleKeys.includes(entry.pageKey)) {
+        continue;
+      }
+      undoStack.splice(i, 1);
+      if (entry.type === "stroke") {
+        const list = drawingsByPage[entry.pageKey];
+        if (list && list.length > 0) {
+          list.pop();
+          if (list.length === 0) {
+            delete drawingsByPage[entry.pageKey];
+          }
+        }
+      } else if (entry.type === "clear") {
+        if (entry.previousStrokes && entry.previousStrokes.length > 0) {
+          drawingsByPage[entry.pageKey] = entry.previousStrokes;
+        }
+      }
+      saveDrawings();
+      syncVisibleCanvases();
+      updatePensUI();
+      return;
+    }
+  }
+
+  function clearVisiblePages() {
+    const visibleKeys = getVisiblePageKeys();
+    let changed = false;
+    for (const key of visibleKeys) {
+      const existing = drawingsByPage[key];
+      if (existing && existing.length > 0) {
+        undoStack.push({ type: "clear", pageKey: key, previousStrokes: existing.slice() });
+        delete drawingsByPage[key];
+        changed = true;
+      }
+    }
+    if (changed) {
+      saveDrawings();
+      syncVisibleCanvases();
+      updatePensUI();
+    }
+  }
+
   function updateControls() {
     statusTextEl.textContent = formatStatus(currentStep);
     prevBtn.disabled = currentStep <= 0;
+    nextBtn.disabled = currentStep >= MAX_STEP;
     coverBtn.disabled = currentStep <= 0;
 
     if (currentStep === MAX_STEP) {
@@ -162,12 +549,20 @@
         "aria-label",
         "Cover page COVERPAGE-GAMEBOOK-1. Left click to open to the first page."
       );
+    } else if (activeTool) {
+      const toolLabel = PEN_TOOLS[activeTool]?.label || "Pen";
+      bookEl.setAttribute(
+        "aria-label",
+        `${formatStatus(currentStep)}. ${toolLabel} active for drawing on pages.`
+      );
     } else {
       bookEl.setAttribute(
         "aria-label",
         `${formatStatus(currentStep)}. Left click to turn to the next page.`
       );
     }
+
+    updatePensUI();
   }
 
   function easeInOutCubic(t) {
@@ -303,6 +698,7 @@
     sheet.style.zIndex = String(1000 - order);
     sheet.style.transform = "rotateY(0deg)";
     turningLayerEl.appendChild(sheet);
+    syncCanvasesIn(sheet);
 
     // Immediately reveal the underlying right page for toStep
     renderSlot(rightBaseEl, getRightPageSpec(toStep));
@@ -345,6 +741,7 @@
     sheet.style.zIndex = String(1000 + order);
     sheet.style.transform = "rotateY(-180deg)";
     turningLayerEl.appendChild(sheet);
+    syncCanvasesIn(sheet);
 
     // Immediately reveal the underlying left page for toStep
     renderSlot(leftBaseEl, getLeftPageSpec(toStep));
@@ -376,9 +773,12 @@
     updateControls();
   }
 
-  // Left-clicking the book always turns to the next page
+  // Left-clicking the book turns to the next page unless drawing on an inside page
   bookEl.addEventListener("click", (event) => {
     if (event.button !== 0) {
+      return;
+    }
+    if (activeTool && event.target instanceof Element && event.target.closest(".page-canvas")) {
       return;
     }
     turnNextPage();
@@ -388,6 +788,19 @@
   document.addEventListener("keydown", (event) => {
     const activeTag = document.activeElement ? document.activeElement.tagName : "";
     if (activeTag === "INPUT" || activeTag === "TEXTAREA") {
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      undoVisiblePage();
+      return;
+    }
+    if (event.key === "Escape") {
+      if (isPensPanelOpen) {
+        setPensPanelOpen(false);
+      } else if (activeTool !== null) {
+        selectPenTool(null);
+      }
       return;
     }
     if (event.key === "ArrowRight") {
@@ -405,8 +818,54 @@
     }
   });
 
+  pensFolderBtn.addEventListener("click", () => {
+    setPensPanelOpen(!isPensPanelOpen);
+  });
+
+  pensCloseBtn.addEventListener("click", () => {
+    setPensPanelOpen(false);
+  });
+
+  for (const btn of penItemButtons) {
+    btn.addEventListener("click", () => {
+      const tool = btn.dataset.tool || null;
+      selectPenTool(activeTool === tool ? null : tool);
+    });
+  }
+
+  for (const swatch of colorSwatchButtons) {
+    swatch.addEventListener("click", () => {
+      activeColor = swatch.dataset.color || "#111827";
+      if (activeTool === null || activeTool === "eraser") {
+        selectPenTool(lastPenTool);
+      } else {
+        updatePensUI();
+      }
+    });
+  }
+
+  penPointerBtn.addEventListener("click", () => {
+    selectPenTool(null);
+  });
+
+  penUndoBtn.addEventListener("click", () => {
+    undoVisiblePage();
+  });
+
+  penClearBtn.addEventListener("click", () => {
+    clearVisiblePages();
+  });
+
+  window.addEventListener("resize", () => {
+    syncVisibleCanvases();
+  });
+
   prevBtn.addEventListener("click", () => {
     turnPrevPage();
+  });
+
+  nextBtn.addEventListener("click", () => {
+    turnNextPage();
   });
 
   coverBtn.addEventListener("click", () => {
